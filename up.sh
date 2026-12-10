@@ -5,7 +5,7 @@
 #   curl -fsSL https://flutes.nz/up.sh | sh                       # auto-detect, routine update
 #   curl -fsSL https://flutes.nz/up.sh | sh -s -- -y              # no prompts
 #   fetch -o - https://flutes.nz/up.sh | sh -s -- -r 15.2         # FreeBSD minor upgrade
-#   ftp -o   - https://flutes.nz/up.sh | sh -s -- -r next           # OpenBSD sysupgrade
+#   ftp -o   - https://flutes.nz/up.sh | sh -s -- -r next         # OpenBSD sysupgrade
 #
 #   -r REL     release upgrade:  freebsd X.Y   fedora N   alpine 3.N   openbsd next|snap
 #   -y         assume yes
@@ -28,9 +28,9 @@ confirm() {
 
 detect_os() {
 	case "$(uname -s)" in
-	FreeBSD) echo freebsd; return ;;
-	OpenBSD) echo openbsd; return ;;
-	Linux) ;;
+	    FreeBSD) echo freebsd; return ;;
+	    OpenBSD) echo openbsd; return ;;
+	    Linux) ;;
 	*) die "unsupported OS: $(uname -s)" ;;
 	esac
 	ID=""; ID_LIKE=""
@@ -38,9 +38,9 @@ detect_os() {
 	[ -r /etc/os-release ] && . /etc/os-release
 	for i in $ID $ID_LIKE; do
 		case "$i" in
+		alpine) echo alpine; return ;;
 		debian|ubuntu) echo debian; return ;;
 		fedora|rhel|centos) echo fedora; return ;;
-		alpine) echo alpine; return ;;
 		esac
 	done
 	# last resort: whichever package manager exists
