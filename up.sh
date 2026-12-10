@@ -1,26 +1,24 @@
 #!/bin/sh
-# up.sh — update (or release-upgrade) Debian/Ubuntu, Fedora, Alpine, FreeBSD, OpenBSD
+# 
+# up.sh: update & upgrade various flavours of UNIX: Alpine, Debian, Fedora Linux; FreeBSD; OpenBSD
 #
-#   curl -fsSL https://HOST/up.sh | sh                       # auto-detect, routine update
-#   curl -fsSL https://HOST/up.sh | sh -s -- -o freebsd -y   # force OS, no prompts
-#   fetch -o - https://HOST/up.sh | sh -s -- -r 15.2         # FreeBSD minor upgrade
-#   ftp -o - https://HOST/up.sh | sh -s -- -r next           # OpenBSD sysupgrade
+#   curl -fsSL https://flutes.nz/up.sh | sh                       # auto-detect, routine update
+#   curl -fsSL https://flutes.nz/up.sh | sh -s -- -y              # no prompts
+#   fetch -o - https://flutes.nz/up.sh | sh -s -- -r 15.2         # FreeBSD minor upgrade
+#   ftp -o   - https://flutes.nz/up.sh | sh -s -- -r next           # OpenBSD sysupgrade
 #
-#   -o OS      debian | fedora | alpine | freebsd | openbsd   (default: detect)
 #   -r REL     release upgrade:  freebsd X.Y   fedora N   alpine 3.N   openbsd next|snap
 #   -y         assume yes
 #   -n         FreeBSD: skip ZFS boot environment
 #   -l PATH    FreeBSD: copy new /boot/loader.efi to PATH on the ESP
 #
-# All code lives in functions; main runs on the last line, so a truncated
-# download executes nothing.
 
 set -eu
 
-say() { printf '==> %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 run() { say "$*"; $SU "$@"; }
+say() { printf '==> %s\n' "$*"; }
 
 confirm() {
 	[ -n "$YES" ] && return 0
@@ -49,12 +47,29 @@ detect_os() {
 	if have apt-get; then echo debian
 	elif have dnf; then echo fedora
 	elif have apk; then echo alpine
-	else die "can't detect distro (ID=$ID); pass -o"; fi
+	else die "can't detect distro (ID=$ID)"; fi
 }
 
 need_reboot() { say "REBOOT NEEDED: $*"; }
 
-# ---------------------------------------------------------------- Debian/Ubuntu
+# Alpine
+up_alpine() {
+	have apk || die "apk not found"
+	if [ -n "$RELEASE" ]; then
+		case "$RELEASE" in 3.[0-9]*|edge) ;; *) die "-r wants 3.N or edge" ;; esac
+		run cp /etc/apk/repositories /etc/apk/repositories.bak
+		run sed -i -E "s#/(v[0-9]+\.[0-9]+|edge)/#/$( [ "$RELEASE" = edge ] && echo edge || echo "v$RELEASE")/#" /etc/apk/repositories
+		say "repositories now:"; cat /etc/apk/repositories
+		run apk update
+		run apk upgrade --available
+	else
+		run apk update
+		run apk upgrade
+	fi
+	[ -d "/lib/modules/$(uname -r)" ] || need_reboot "running kernel's modules were replaced"
+}
+
+#  Debian
 up_debian() {
 	have apt-get || die "apt-get not found"
 	[ -n "$RELEASE" ] && die "Debian release upgrades need sources.list edits; do them by hand (see release notes)"
@@ -67,7 +82,7 @@ up_debian() {
 	fi
 }
 
-# ---------------------------------------------------------------- Fedora
+# Fedora
 up_fedora() {
 	have dnf || die "dnf not found"
 	run dnf $YES upgrade --refresh
@@ -87,43 +102,7 @@ up_fedora() {
 	fi
 }
 
-# ---------------------------------------------------------------- Alpine
-up_alpine() {
-	have apk || die "apk not found"
-	if [ -n "$RELEASE" ]; then
-		case "$RELEASE" in 3.[0-9]*|edge) ;; *) die "-r wants 3.N or edge" ;; esac
-		run cp /etc/apk/repositories /etc/apk/repositories.bak
-		run sed -i -E "s#/(v[0-9]+\.[0-9]+|edge)/#/$( [ "$RELEASE" = edge ] && echo edge || echo "v$RELEASE")/#" /etc/apk/repositories
-		say "repositories now:"; cat /etc/apk/repositories
-		run apk update
-		run apk upgrade --available
-	else
-		run apk update
-		run apk upgrade
-	fi
-	[ -d "/lib/modules/$(uname -r)" ] || need_reboot "running kernel's modules were replaced"
-}
-
-# ---------------------------------------------------------------- OpenBSD
-up_openbsd() {
-	if [ -n "$RELEASE" ]; then
-		case "$RELEASE" in
-		next) F="" ;; snap) F="-s" ;; *) die "-r wants next or snap" ;;
-		esac
-		confirm "sysupgrade $F will download sets and REBOOT automatically. Continue?" || exit 1
-		run sysupgrade $F
-		return
-	fi
-	before=$(syspatch -l 2>/dev/null | wc -l)
-	run syspatch || say "syspatch not available (-current or unsupported arch?)"
-	after=$(syspatch -l 2>/dev/null | wc -l)
-	run fw_update
-	if [ -n "$YES" ]; then run pkg_add -u -I; else run pkg_add -u; fi
-	[ "$after" -gt "$before" ] && need_reboot "syspatch applied $((after - before)) patch(es)"
-	return 0
-}
-
-# ---------------------------------------------------------------- FreeBSD
+# FreeBSD
 up_freebsd() {
 	base=$(pkg which -q /bin/sh 2>/dev/null || true)
 	case "$base" in FreeBSD-*) PKGBASE=1 ;; *) PKGBASE=0 ;; esac
@@ -179,21 +158,39 @@ up_freebsd() {
 	return 0
 }
 
+# OpenBSD
+up_openbsd() {
+	if [ -n "$RELEASE" ]; then
+		case "$RELEASE" in
+		next) F="" ;; snap) F="-s" ;; *) die "-r wants next or snap" ;;
+		esac
+		confirm "sysupgrade $F will download sets and REBOOT automatically. Continue?" || exit 1
+		run sysupgrade $F
+		return
+	fi
+	before=$(syspatch -l 2>/dev/null | wc -l)
+	run syspatch || say "syspatch not available (-current or unsupported arch?)"
+	after=$(syspatch -l 2>/dev/null | wc -l)
+	run fw_update
+	if [ -n "$YES" ]; then run pkg_add -u -I; else run pkg_add -u; fi
+	[ "$after" -gt "$before" ] && need_reboot "syspatch applied $((after - before)) patch(es)"
+	return 0
+}
+
 main() {
-	OS=""; RELEASE=""; YES=""; NOBE=0; LOADER=""
-	while getopts "o:r:ynl:h" opt; do
+	RELEASE=""; YES=""; NOBE=0; LOADER=""
+	while getopts "r:ynl:h" opt; do
 		case "$opt" in
-		o) OS=$OPTARG ;;
 		r) RELEASE=$OPTARG ;;
 		y) YES="-y" ;;
 		n) NOBE=1 ;;
 		l) LOADER=$OPTARG ;;
-		h) echo "usage: up.sh [-o debian|fedora|alpine|freebsd|openbsd] [-r REL] [-y] [-n] [-l PATH]"; exit 0 ;;
+		h) echo "usage: up.sh [-r REL] [-y] [-n] [-l PATH]"; exit 0 ;;
 		*) die "bad option (-h for help)" ;;
 		esac
 	done
 
-	# stdin is the curl pipe; point prompts (ours, pkg, apt, sudo) at the terminal
+	# stdin is the curl pipe; point prompts (apt/pkg, sudo/doas) at the terminal
 	if [ ! -t 0 ]; then
 		if (exec </dev/tty) 2>/dev/null; then exec </dev/tty
 		elif [ -z "$YES" ]; then die "no terminal for prompts; re-run with -y"; fi
@@ -204,16 +201,10 @@ main() {
 	elif have sudo; then SU=sudo
 	else die "need root, doas or sudo"; fi
 
-	DET=$(detect_os)
-	[ -z "$OS" ] && OS=$DET
-	[ "$OS" = ubuntu ] && OS=debian
-	[ "$OS" = "$DET" ] || die "-o $OS but this system looks like $DET"
+	OS=$(detect_os)
 	say "os=$OS${RELEASE:+ release-upgrade=$RELEASE}"
 
-	case "$OS" in
-	debian|fedora|alpine|freebsd|openbsd) "up_$OS" ;;
-	*) die "unknown -o $OS" ;;
-	esac
+	"up_$OS"
 	say "done"
 }
 
