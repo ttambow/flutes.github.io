@@ -17,12 +17,12 @@ set -eu
 
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
-run() { say "$*"; $SU "$@"; }
+run() { say "$*"; $SU "$@" <"$IN"; }
 say() { printf '==> %s\n' "$*"; }
 
 confirm() {
 	[ -n "$YES" ] && return 0
-	printf '%s [y/N] ' "$1"; read -r a
+	printf '%s [y/N] ' "$1"; read -r a <"$IN"
 	case "$a" in y|Y|yes) return 0 ;; *) return 1 ;; esac
 }
 
@@ -190,10 +190,13 @@ main() {
 		esac
 	done
 
-	# stdin is the curl pipe; point prompts (apt/pkg, sudo/doas) at the terminal
+	# stdin is the curl pipe (sh is still reading the script from it)
+	# point prompts (apt/pkg, sudo/doas) at the terminal per command instead
+	IN=/dev/stdin
 	if [ ! -t 0 ]; then
-		if (exec </dev/tty) 2>/dev/null; then exec </dev/tty
-		elif [ -z "$YES" ]; then die "no terminal for prompts; re-run with -y"; fi
+		if (: </dev/tty) 2>/dev/null; then IN=/dev/tty
+		elif [ -n "$YES" ]; then IN=/dev/null
+		else die "no terminal for prompts; re-run with -y"; fi
 	fi
 
 	if [ "$(id -u)" -eq 0 ]; then SU=""
@@ -208,4 +211,4 @@ main() {
 	say "done"
 }
 
-main "$@"
+main "$@"; exit $?
