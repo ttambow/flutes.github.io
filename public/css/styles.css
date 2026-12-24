@@ -55,3 +55,38 @@ main {
     flex: 1;
     padding: 1rem;
 }
+
+/* landing page */
+body.centered:has(.menu) {
+    box-sizing: border-box;
+}
+
+.logo {
+    margin: 0;
+}
+
+.logo img {
+    display: block;
+    mix-blend-mode: multiply; /* hides the icon's white background */
+}
+
+.menu ul {
+    margin: 0;
+}
+
+.menu ul li {
+    display: block;
+    margin: 0;
+}
+
+.menu ul li a {
+    display: block;
+    padding: 0.75rem 2rem;
+    color: black;
+    font-size: 1.25rem;
+}
+
+.menu ul li a:hover,
+.menu ul li a:focus-visible {
+    text-decoration: underline;
+}
